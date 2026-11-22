@@ -5,6 +5,8 @@ Zephyrus — настольный медиа-загрузчик для Windows �
 Автор: **RonovaDev**
 Лицензия: **GPL-3.0**
 
+Мобильная версия **[Zephyrus Android](https://github.com/RonovaMain/Zephyrus-android)**
+
 ---
 
 ## Возможности
