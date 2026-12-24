@@ -7,7 +7,7 @@
 #define MyAppName      "Zephyrus"
 ; Версию можно передать из командной строки: ISCC /DMyAppVersion=1.2.3 Zephyrus.iss
 #ifndef MyAppVersion
-#define MyAppVersion   "1.3.6"
+#define MyAppVersion   "1.4.2"
 #endif
 #define MyAppPublisher "RonovaDev"
 #define MyAppExeName   "Zephyrus.exe"

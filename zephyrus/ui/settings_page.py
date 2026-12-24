@@ -1,52 +1,65 @@
-"""Вкладка «⚙️ Настройки»."""
+"""Вкладка «Настройки»."""
 from __future__ import annotations
 
 from PyQt6.QtCore import QLocale, QRectF, QSize, Qt, QUrl
-from PyQt6.QtGui import QColor, QDesktopServices, QLinearGradient, QPainter, QPainterPath, QPen
-from PyQt6.QtWidgets import (QAbstractButton, QColorDialog, QFileDialog, QHBoxLayout, QLineEdit, QMessageBox,
+from PyQt6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPainterPath, QPen
+from PyQt6.QtWidgets import (QAbstractButton, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
                              QPushButton, QSpinBox, QVBoxLayout, QWidget)
 
+from ..branding import logo_pixmap
 from ..context import AppContext
 from ..i18n import LANGUAGES, current_language, resolve_language, tr
-from ..paths import APP_AUTHOR, APP_GITHUB_URL, APP_NAME, APP_VERSION, BIN_DIR, DATA_DIR
-from ..theme import ACCENTS, theme
+from ..paths import (APP_AUTHOR, APP_GITHUB_URL, APP_LICENSE, APP_NAME, APP_SUPPORT_URL, APP_VERSION, BIN_DIR,
+                     DATA_DIR)
+from ..theme import PALETTES, theme
 from ..utils import open_folder
-from .widgets import (Card, GradientButton, GradientProgressBar, Segmented, ToggleSwitch, make_combo, make_label,
-                      page_header, set_combo_data)
-
-MODES = ["light", "dark", "system"]
+from .widgets import (Card, FlatProgressBar, ToggleSwitch, make_combo, make_label, page_header, set_combo_data)
 
 
-class AccentSwatch(QAbstractButton):
+class PaletteSwatch(QAbstractButton):
+    """Образец палитры: круг цвета фона с точкой акцента и подписью. Плоско, без переливов."""
+
     def __init__(self, key: str, name: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.key = key
+        self.key, self._name = key, name
         self.setCheckable(True)
         self.setToolTip(name)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedSize(40, 40)
+        self.setFixedSize(76, 74)
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(40, 40)
+        return QSize(76, 74)
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        c1, c2 = theme.accent_pair(self.key)
-        r = QRectF(self.rect()).adjusted(5, 5, -5, -5)
-        g = QLinearGradient(r.topLeft(), r.bottomRight())
-        g.setColorAt(0, QColor(c1))
-        g.setColorAt(1, QColor(c2))
-        path = QPainterPath()
-        path.addEllipse(r)
-        p.fillPath(path, g)
-        if self.isChecked():
-            p.setPen(QPen(QColor(theme.palette.text), 2))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawEllipse(QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5))
-        if self.key == "custom":
-            p.setPen(QColor("#FFFFFF"))
-            p.drawText(r, Qt.AlignmentFlag.AlignCenter, "＋" if not self.isChecked() else "✎")
+        pal = theme.palette
+        _dark, bg, _text, accent, _on = PALETTES[self.key]
+        sel = self.isChecked()
+        if self.underMouse():
+            hover = QPainterPath()
+            hover.addRoundedRect(QRectF(self.rect()).adjusted(2, 2, -2, -2), 8, 8)
+            p.fillPath(hover, QColor(pal.surface_alt))
+        c = QRectF(self.width() / 2 - 22, 8, 44, 44)
+        p.setBrush(QColor(bg))
+        p.setPen(QPen(QColor(pal.text if sel else pal.border_strong), 3 if sel else 1))
+        p.drawEllipse(c.adjusted(1.5, 1.5, -1.5, -1.5) if sel else c)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(accent))
+        p.drawEllipse(c.center(), 9, 9)
+        f = QFont(self.font())
+        f.setPixelSize(11)
+        p.setFont(f)
+        p.setPen(QColor(pal.text if sel else pal.text_dim))
+        p.drawText(QRectF(2, 54, self.width() - 4, 18), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextSingleLine, self._name)
+
+    def enterEvent(self, e) -> None:  # noqa: N802
+        self.update()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e) -> None:  # noqa: N802
+        self.update()
+        super().leaveEvent(e)
 
 
 def setting_row(title: str, desc: str, control: QWidget) -> QWidget:
@@ -96,7 +109,7 @@ class SettingsPage(QWidget):
         self.dir_edit = QLineEdit()
         self.dir_edit.setReadOnly(True)
         self.dir_btn = QPushButton(tr("set.choose"))
-        self.open_dir_btn = QPushButton("📂  " + tr("set.open"))
+        self.open_dir_btn = QPushButton(tr("set.open"))
         for b in (self.dir_btn, self.open_dir_btn):
             b.setMinimumHeight(44)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -108,22 +121,18 @@ class SettingsPage(QWidget):
 
         # --- оформление ---
         card, lay = section(tr("set.sec_look"))
-        self.mode_seg = Segmented(["☀️  " + tr("set.mode_light"), "🌙  " + tr("set.mode_dark"), "🖥  " + tr("set.mode_system")])
-        self.mode_seg.setFixedWidth(430)
-        lay.addWidget(setting_row(tr("set.theme"), tr("set.theme_desc"), self.mode_seg))
-        sw_box = QWidget()
-        sw_lay = QHBoxLayout(sw_box)
-        sw_lay.setContentsMargins(0, 0, 0, 0)
-        sw_lay.setSpacing(4)
-        self.swatches: list[AccentSwatch] = []
-        for key in ACCENTS:
-            sw = AccentSwatch(key, tr(f"acc.{key}"))
+        lay.addWidget(make_label(tr("set.palette"), "RowTitle"))
+        lay.addWidget(make_label(tr("set.palette_desc"), "Dim"))
+        sw_row = QHBoxLayout()
+        sw_row.setContentsMargins(0, 4, 0, 0)
+        sw_row.setSpacing(0)
+        self.swatches: list[PaletteSwatch] = []
+        for key in PALETTES:
+            sw = PaletteSwatch(key, tr(f"pal.{key}"))
             self.swatches.append(sw)
-            sw_lay.addWidget(sw)
-        self.custom_sw = AccentSwatch("custom", tr("set.custom_color"))
-        self.swatches.append(self.custom_sw)
-        sw_lay.addWidget(self.custom_sw)
-        lay.addWidget(setting_row(tr("set.accent"), tr("set.accent_desc"), sw_box))
+            sw_row.addWidget(sw)
+        sw_row.addStretch(1)
+        lay.addLayout(sw_row)
         root.addWidget(card)
 
         # --- язык ---
@@ -185,58 +194,90 @@ class SettingsPage(QWidget):
         lay.addWidget(setting_row("FFmpeg", tr("set.ffmpeg_desc"), self.ver_ff))
         self.t_autoupd = ToggleSwitch()
         lay.addWidget(setting_row(tr("set.auto_update"), tr("set.auto_update_desc"), self.t_autoupd))
-        self.update_btn = GradientButton("🔄   " + tr("set.update_btn"))
-        self.update_btn.setMinimumHeight(46)
-        lay.addWidget(self.update_btn)
-        self.upd_bar = GradientProgressBar()
+        self.update_btn = QPushButton(tr("set.update_btn"))
+        self.update_btn.setMinimumHeight(40)
+        self.update_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        lay.addWidget(self.update_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        self.upd_bar = FlatProgressBar()
         self.upd_bar.hide()
         lay.addWidget(self.upd_bar)
         self.upd_status = make_label("", "Dim", wrap=True)
         self.upd_status.hide()
         lay.addWidget(self.upd_status)
-        self.data_btn = QPushButton("📁  " + tr("set.open_data"))
+        self.data_btn = QPushButton(tr("set.open_data"))
         self.data_btn.setObjectName("Small")
         self.data_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         lay.addWidget(self.data_btn, 0, Qt.AlignmentFlag.AlignLeft)
         root.addWidget(card)
 
-        # --- о программе ---
+        # --- о программе: как в мобильной версии, две равноправные ссылки ---
         card, lay = section(tr("set.sec_about"))
-        lay.addWidget(make_label(f"{APP_NAME} {APP_VERSION}", "RowTitle"))
+        head = QHBoxLayout()
+        head.setSpacing(16)
+        self.about_logo = QLabel()
+        self.about_logo.setFixedSize(56, 56)
+        head.addWidget(self.about_logo)
+        title = QVBoxLayout()
+        title.setSpacing(4)
+        title.addWidget(make_label(APP_NAME, "ItemTitle"))
+        ver = make_label(f"v{APP_VERSION}", "Pill")
+        title.addWidget(ver, 0, Qt.AlignmentFlag.AlignLeft)
+        head.addLayout(title)
+        head.addStretch(1)
+        lay.addLayout(head)
+        self._refresh_about_logo()
+        theme.changed.connect(self._refresh_about_logo)
         lay.addWidget(make_label(tr("set.about_text"), "Dim"))
         author = QHBoxLayout()
         author.setSpacing(10)
         author.addWidget(make_label(tr("set.author"), "Dim"))
         author.addWidget(make_label(APP_AUTHOR, "Pill"))
-        self.github_btn = QPushButton("GitHub  ↗")
-        self.github_btn.setObjectName("Small")
-        self.github_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        author.addStretch(1)
+        lay.addLayout(author)
+        links = QHBoxLayout()
+        links.setSpacing(8)
+        self.github_btn = QPushButton("GitHub")
+        self.support_btn = QPushButton(tr("set.support"))
+        for b_, w_ in ((self.github_btn, 130), (self.support_btn, 200)):
+            b_.setCursor(Qt.CursorShape.PointingHandCursor)
+            b_.setMinimumWidth(w_)
+            b_.setMinimumHeight(38)
+            links.addWidget(b_)
+        links.addStretch(1)
         if APP_GITHUB_URL:
             self.github_btn.setToolTip(APP_GITHUB_URL)
         else:
             self.github_btn.setEnabled(False)
             self.github_btn.setToolTip(tr("set.github_tip"))
-        author.addWidget(self.github_btn)
-        author.addStretch(1)
-        lay.addLayout(author)
+        if APP_SUPPORT_URL:
+            self.support_btn.setToolTip(APP_SUPPORT_URL)
+        else:
+            self.support_btn.setEnabled(False)
+        lay.addLayout(links)
+        lay.addWidget(make_label(tr("set.license", license=APP_LICENSE), "Dim", wrap=True))
+        root.addWidget(card)
+
+        # --- сброс: отдельно от «О программе» ---
         self.reset_btn = QPushButton(tr("set.reset"))
         self.reset_btn.setObjectName("Danger")
+        self.reset_btn.setMinimumHeight(40)
         self.reset_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        lay.addWidget(self.reset_btn, 0, Qt.AlignmentFlag.AlignLeft)
-        root.addWidget(card)
+        root.addWidget(self.reset_btn, 0, Qt.AlignmentFlag.AlignLeft)
         root.addStretch(1)
+
+    def _refresh_about_logo(self) -> None:
+        pal = theme.palette
+        self.about_logo.setPixmap(logo_pixmap(56, self.devicePixelRatioF(), pal.accent, pal.on_accent))
 
     # ------------------------------------------------------------ загрузка значений
     def _load(self) -> None:
         s = self.s
-        widgets = [self.mode_seg, self.container, self.audio_fmt, self.t_thumb, self.t_meta, self.t_subs,
+        widgets = [self.container, self.audio_fmt, self.t_thumb, self.t_meta, self.t_subs,
                    self.t_sponsor, self.t_notify, self.t_autoupd, self.lang_combo, self.subs_langs, self.template, self.rate, self.frag, self.proxy]
         for w in widgets:
             w.blockSignals(True)
         self.dir_edit.setText(s.get("download_dir"))
-        mode = s.get("theme_mode")
-        self.mode_seg.setCurrentIndex(MODES.index(mode) if mode in MODES else 0, animate=False)
-        self._select_swatch(s.get("accent"))
+        self._select_swatch(s.get("theme"))
         set_combo_data(self.container, s.get("video_container"))
         set_combo_data(self.audio_fmt, s.get("audio_format"))
         self.t_thumb.setChecked(s.get("embed_thumbnail"))
@@ -258,9 +299,8 @@ class SettingsPage(QWidget):
         s = self.s
         self.dir_btn.clicked.connect(self._choose_dir)
         self.open_dir_btn.clicked.connect(lambda: open_folder(s.get("download_dir")))
-        self.mode_seg.currentChanged.connect(lambda i: self._set_theme(mode=MODES[i]))
         for sw in self.swatches:
-            sw.clicked.connect(lambda _=False, w=sw: self._pick_accent(w))
+            sw.clicked.connect(lambda _=False, w=sw: self._pick_palette(w))
         self.container.currentIndexChanged.connect(lambda: s.set("video_container", self.container.currentData()))
         self.audio_fmt.currentIndexChanged.connect(lambda: s.set("audio_format", self.audio_fmt.currentData()))
         for key, tog in (("embed_thumbnail", self.t_thumb), ("embed_metadata", self.t_meta), ("embed_subs", self.t_subs),
@@ -275,6 +315,7 @@ class SettingsPage(QWidget):
         self.update_btn.clicked.connect(self._update_engine)
         self.data_btn.clicked.connect(lambda: open_folder(str(DATA_DIR)))
         self.github_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(APP_GITHUB_URL)))
+        self.support_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(APP_SUPPORT_URL)))
         self.reset_btn.clicked.connect(self._reset)
         eng = self.ctx.engine
         eng.updateStatus.connect(self._on_upd_status)
@@ -287,27 +328,14 @@ class SettingsPage(QWidget):
             sw.setChecked(sw.key == key)
             sw.update()
 
-    def _set_theme(self, mode: str | None = None, accent: str | None = None, custom: str | None = None) -> None:
-        s = self.s
-        if mode:
-            s.set("theme_mode", mode)
-        if accent:
-            s.set("accent", accent)
-        if custom:
-            s.set("accent_custom", custom)
-        theme.configure(s.get("theme_mode"), s.get("accent"), s.get("accent_custom"))
+    def _set_theme(self) -> None:
+        theme.configure(self.s.get("theme"))
         theme.apply()
 
-    def _pick_accent(self, sw: AccentSwatch) -> None:
-        if sw.key == "custom":
-            color = QColorDialog.getColor(QColor(self.s.get("accent_custom")), self, tr("set.custom_title"))
-            if not color.isValid():
-                self._select_swatch(self.s.get("accent"))
-                return
-            self._set_theme(accent="custom", custom=color.name().upper())
-        else:
-            self._set_theme(accent=sw.key)
-        self._select_swatch(self.s.get("accent"))
+    def _pick_palette(self, sw: PaletteSwatch) -> None:
+        self.s.set("theme", sw.key)
+        self._set_theme()
+        self._select_swatch(sw.key)
 
     # ------------------------------------------------------------ язык
     def _on_language(self) -> None:

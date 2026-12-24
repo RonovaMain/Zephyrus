@@ -1,25 +1,30 @@
-"""Темы: светлая / тёмная / системная + смена акцентного оттенка. Генерирует QSS и палитру."""
+"""Темы: восемь плоских однотонных палитр (как в мобильной версии). Генерирует QSS и палитру."""
 from __future__ import annotations
 
 import ctypes
 from dataclasses import dataclass
-from pathlib import Path
 from string import Template
 
 from PyQt6.QtCore import QObject, QPointF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QGuiApplication, QPainter, QPalette, QPen, QPixmap
+from PyQt6.QtGui import QColor, QPainter, QPalette, QPen, QPixmap
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from .paths import CACHE_DIR, IS_WINDOWS
 
-# ключ: (название, основной, вторичный) — основной→вторичный даёт фирменный перелив
-ACCENTS: dict[str, tuple[str, str, str]] = {
-    "sakura": ("Сакура", "#FF8FB8", "#8FD0FF"),
-    "sky": ("Небо", "#6EC4FF", "#FFB0D0"),
-    "lavender": ("Лаванда", "#B197FC", "#8FD0FF"),
-    "mint": ("Мята", "#5FDDB5", "#8FD0FF"),
-    "peach": ("Персик", "#FFA68A", "#FFD58A"),
+# Палитра — цельная тема из трёх цветов: фон, текст и один акцент. Те же восемь, что и в Zephyrus для Android.
+# Всё остальное (карточки, поля, рамки) получается плоским смешением фона с текстом — никаких градиентов.
+# ключ: (тёмная, фон, текст, акцент, текст на акценте)
+PALETTES: dict[str, tuple[bool, str, str, str, str]] = {
+    "default": (True, "#2B2D31", "#DBDEE1", "#F0675B", "#1E1F22"),
+    "cream": (False, "#FAF3DD", "#2B2722", "#C94A33", "#FFFFFF"),
+    "sky": (True, "#24282E", "#DDE3EA", "#5BA7F0", "#0F1A26"),
+    "mint": (True, "#232A28", "#DCE6E2", "#4DBF93", "#0D1F18"),
+    "violet": (True, "#28262E", "#E2DFEA", "#A58CF3", "#1A1428"),
+    "amber": (True, "#2B2923", "#E8E3D6", "#E6AE45", "#251C08"),
+    "graphite": (True, "#1A1A1C", "#E4E4E6", "#E4E4E6", "#1A1A1C"),
+    "snow": (False, "#F3F4F6", "#1E2024", "#2E3440", "#FFFFFF"),
 }
+DEFAULT_THEME = "default"
 
 
 def _rgb(h: str) -> tuple[int, int, int]:
@@ -34,49 +39,27 @@ def mix(a: str, b: str, t: float) -> str:
     return "#{:02X}{:02X}{:02X}".format(round(ra + (rb - ra) * t), round(ga + (gb - ga) * t), round(ba + (bb - ba) * t))
 
 
-def luminance(h: str) -> float:
-    r, g, b = _rgb(h)
-    return (0.299 * r + 0.587 * g + 0.114 * b) / 255
-
-
-def on_color(bg: str) -> str:
-    """Читаемый цвет текста поверх заливки."""
-    return "#3A2145" if luminance(bg) > 0.62 else "#FFFFFF"
-
-
 def qcolor(h: str, alpha: int = 255) -> QColor:
     c = QColor(h)
     c.setAlpha(alpha)
     return c
 
 
-def rgba(h: str, a: float) -> str:
-    r, g, b = _rgb(h)
-    return f"rgba({r},{g},{b},{a})"
-
-
-def hue_partner(h: str) -> str:
-    c = QColor(h)
-    hue, sat, val, _ = c.getHsv()
-    partner = QColor.fromHsv((hue + 150) % 360 if hue >= 0 else 200, max(90, sat // 2 + 40), 255)
-    return partner.name().upper()
-
-
 @dataclass(frozen=True)
 class Palette:
+    key: str
     dark: bool
     bg: str
-    bg2: str
-    surface: str
-    surface_alt: str
+    surface: str        # карточки
+    surface_alt: str    # поля, кнопки, строки
+    hover: str          # наведение
     border: str
     border_strong: str
     text: str
     text_dim: str
     text_faint: str
     accent: str
-    accent2: str
-    accent_soft: str
+    accent_soft: str    # выбранный пункт, метки
     accent_text: str
     on_accent: str
     danger: str
@@ -84,72 +67,82 @@ class Palette:
     success: str
 
 
-def make_palette(dark: bool, accent: str, accent2: str) -> Palette:
+def make_palette(key: str) -> Palette:
+    """Те же формулы, что в schemeOf() мобильной версии."""
+    key = key if key in PALETTES else DEFAULT_THEME
+    dark, bg, text, accent, on_accent = PALETTES[key]
+    white, black = "#FFFFFF", "#000000"
     if dark:
-        surface = "#1F1B29"
-        return Palette(
-            True, "#15121C", "#111823", surface, "#282335", "#352F45", "#4A4260",
-            "#F4EFFA", "#A89FBA", "#6F6783", accent, accent2, mix(accent, surface, 0.80), accent,
-            on_color(mix(accent, accent2, 0.5)), "#FF6B72", mix("#FF6B72", surface, 0.82), "#4ADE9B")
+        surface, alt, hover = mix(bg, white, 0.035), mix(bg, white, 0.06), mix(bg, white, 0.09)
+        soft, soft_text = mix(bg, accent, 0.24), mix(accent, white, 0.30)
+        danger, success = "#FF7B72", "#4ADE9B"
+    else:
+        surface, alt, hover = mix(bg, white, 0.55), mix(bg, black, 0.035), mix(bg, black, 0.06)
+        soft, soft_text = mix(bg, accent, 0.20), mix(accent, black, 0.35)
+        danger, success = "#B3261E", "#1F8F5F"
     return Palette(
-        False, mix(accent, "#FFFFFF", 0.93), mix(accent2, "#FFFFFF", 0.90), "#FFFFFF",
-        mix(accent, "#FFFFFF", 0.92), mix(accent, "#FFFFFF", 0.78), mix(accent, "#FFFFFF", 0.52),
-        "#2B2235", "#7C7088", "#B3A9BD", accent, accent2, mix(accent, "#FFFFFF", 0.84), mix(accent, "#000000", 0.28),
-        on_color(mix(accent, accent2, 0.5)), "#E5484D", mix("#E5484D", "#FFFFFF", 0.88), "#2FB67C")
+        key, dark, bg, surface, alt, hover,
+        mix(bg, text, 0.16), mix(bg, text, 0.42), text, mix(bg, text, 0.72), mix(bg, text, 0.50),
+        accent, soft, soft_text, on_accent, danger, mix(bg, danger, 0.22), success)
 
 
 QSS = Template(r"""
 QWidget { color: $text; font-family: $font; font-size: 13px; }
-QMainWindow, QDialog, QMessageBox, QInputDialog, QColorDialog { background: $bg; }
-QToolTip { background: $surface; color: $text; border: 1px solid $border; border-radius: 8px; padding: 6px 8px; }
+QMainWindow, QDialog, QMessageBox, QInputDialog { background: $bg; }
+QToolTip { background: $surface_alt; color: $text; border: 1px solid $border; border-radius: 4px; padding: 5px 8px; }
 QLabel { background: transparent; }
-QLabel#PageTitle { font-size: 28px; font-weight: 700; }
+QLabel#PageTitle { font-size: 22px; font-weight: 600; }
 QLabel#PageSubtitle, QLabel#Dim { color: $text_dim; }
-QLabel#CardTitle { font-size: 15px; font-weight: 600; }
+QLabel#Brand { font-size: 20px; font-weight: 600; }
+QLabel#CardTitle { font-size: 13px; font-weight: 600; color: $accent; }
+QLabel#ItemTitle { font-size: 15px; font-weight: 600; }
 QLabel#RowTitle { font-weight: 600; }
 QLabel#Stat { font-size: 15px; font-weight: 600; }
 QLabel#Error { color: $danger; }
 QLabel#Success { color: $success; }
-QLabel#Pill { background: $accent_soft; color: $accent_text; border-radius: 10px; padding: 3px 10px; font-weight: 600; }
+QLabel#Pill { background: $accent_soft; color: $accent_text; border-radius: 4px; padding: 3px 8px; font-weight: 600; }
+QFrame#Divider { background: $border; border: none; max-height: 1px; min-height: 1px; }
 
-QFrame#Card { background: $surface; border: 1px solid $border; border-radius: 18px; }
-QFrame#Sidebar { background: $sidebar; border: none; border-right: 1px solid $border; }
-QFrame#Row { background: $surface_alt; border: 1px solid $border; border-radius: 14px; }
+QFrame#Card { background: $surface; border: 1px solid $border; border-radius: 12px; }
+QFrame#Sidebar { background: $bg; border: none; border-right: 1px solid $border; }
+QFrame#Row { background: $surface_alt; border: 1px solid $border; border-radius: 8px; }
 
-QPushButton { background: $surface_alt; border: 1px solid $border; border-radius: 12px; padding: 9px 16px; font-weight: 600; }
-QPushButton:hover { background: $accent_soft; border-color: $accent; }
-QPushButton:pressed { background: $border; }
-QPushButton:disabled { color: $text_faint; background: transparent; border-color: $border; }
-QPushButton#Danger { color: $danger; }
+QPushButton { background: transparent; border: 1px solid $border_strong; border-radius: 8px; padding: 9px 16px; font-weight: 600; color: $text; }
+QPushButton:hover { background: $hover; }
+QPushButton:pressed { background: $surface_alt; }
+QPushButton:disabled { color: $text_faint; border-color: $border; }
+QPushButton#Danger { color: $danger; border-color: $border_strong; }
 QPushButton#Danger:hover { background: $danger_soft; border-color: $danger; }
-QPushButton#Small { padding: 6px 12px; border-radius: 10px; }
-QToolButton { background: transparent; border: none; border-radius: 10px; padding: 7px; }
-QToolButton:hover { background: $accent_soft; }
+QPushButton#Danger[small="true"] { padding: 6px 12px; }
+QPushButton#Danger:disabled { color: $text_faint; border-color: $border; background: transparent; }
+QPushButton#Small { padding: 6px 12px; }
+QToolButton { background: transparent; border: none; border-radius: 8px; padding: 7px; }
+QToolButton:hover { background: $hover; }
 QToolButton:disabled { color: $text_faint; }
 
-QLineEdit, QSpinBox, QDoubleSpinBox { background: $surface_alt; border: 1.5px solid $border; border-radius: 12px; padding: 9px 14px;
+QLineEdit, QSpinBox, QDoubleSpinBox { background: $surface_alt; border: 1px solid $border_strong; border-radius: 8px; padding: 9px 12px;
     selection-background-color: $accent; selection-color: $on_accent; }
-QLineEdit:hover, QSpinBox:hover { border-color: $border_strong; }
-QLineEdit:focus, QSpinBox:focus { border-color: $accent; }
+QLineEdit:hover, QSpinBox:hover { border-color: $text_dim; }
+QLineEdit:focus, QSpinBox:focus { border: 2px solid $accent; padding: 8px 11px; }
 QLineEdit:read-only { color: $text_dim; }
 
-QComboBox { background: $surface_alt; border: 1.5px solid $border; border-radius: 12px; padding: 8px 14px; min-height: 22px; }
-QComboBox:hover { border-color: $border_strong; }
-QComboBox:focus, QComboBox:on { border-color: $accent; }
-QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: center right; width: 32px; border: none; }
+QComboBox { background: $surface_alt; border: 1px solid $border_strong; border-radius: 8px; padding: 8px 12px; min-height: 22px; }
+QComboBox:hover { border-color: $text_dim; }
+QComboBox:focus, QComboBox:on { border: 2px solid $accent; padding: 7px 11px; }
+QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: center right; width: 30px; border: none; }
 QComboBox::down-arrow { image: url($arrow); width: 12px; height: 12px; }
-QComboBox QAbstractItemView { background: $surface; border: 1px solid $border; padding: 6px; outline: 0;
+QComboBox QAbstractItemView { background: $surface; border: 1px solid $border; padding: 4px; outline: 0;
     selection-background-color: $accent_soft; selection-color: $text; }
-QComboBox QAbstractItemView::item { min-height: 30px; padding: 2px 8px; border-radius: 8px; }
+QComboBox QAbstractItemView::item { min-height: 28px; padding: 2px 8px; border-radius: 4px; }
 
 QScrollArea { background: transparent; border: none; }
 QScrollArea > QWidget > QWidget { background: transparent; }
 QScrollBar:vertical { background: transparent; width: 12px; margin: 2px; }
-QScrollBar::handle:vertical { background: $border_strong; border-radius: 4px; min-height: 36px; margin: 0 2px; }
-QScrollBar::handle:vertical:hover { background: $accent; }
+QScrollBar::handle:vertical { background: $border_strong; border-radius: 3px; min-height: 36px; margin: 0 3px; }
+QScrollBar::handle:vertical:hover { background: $text_dim; }
 QScrollBar:horizontal { background: transparent; height: 12px; margin: 2px; }
-QScrollBar::handle:horizontal { background: $border_strong; border-radius: 4px; min-width: 36px; margin: 2px 0; }
-QScrollBar::handle:horizontal:hover { background: $accent; }
+QScrollBar::handle:horizontal { background: $border_strong; border-radius: 3px; min-width: 36px; margin: 3px 0; }
+QScrollBar::handle:horizontal:hover { background: $text_dim; }
 QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 
@@ -157,23 +150,23 @@ QTableView { background: transparent; border: none; gridline-color: transparent;
     selection-background-color: $accent_soft; selection-color: $text; }
 QTableView::item { padding: 6px 10px; border-bottom: 1px solid $border; }
 QHeaderView { background: transparent; }
-QHeaderView::section { background: transparent; color: $text_dim; border: none; border-bottom: 2px solid $border;
+QHeaderView::section { background: transparent; color: $text_dim; border: none; border-bottom: 1px solid $border_strong;
     padding: 8px 10px; font-weight: 600; }
 QTableCornerButton::section { background: transparent; border: none; }
 
-QListWidget { background: $surface_alt; border: 1px solid $border; border-radius: 12px; padding: 6px; outline: 0; }
-QListWidget::item { padding: 7px 10px; border-radius: 8px; }
+QListWidget { background: $surface_alt; border: 1px solid $border; border-radius: 8px; padding: 4px; outline: 0; }
+QListWidget::item { padding: 6px 10px; border-radius: 4px; }
 QListWidget::item:selected { background: $accent_soft; color: $text; }
 
-QPlainTextEdit { background: $surface_alt; border: 1px solid $border; border-radius: 12px; padding: 10px;
+QPlainTextEdit { background: $surface_alt; border: 1px solid $border; border-radius: 8px; padding: 10px;
     font-family: "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; font-size: 12px; color: $text_dim; }
 
-QMenu { background: $surface; border: 1px solid $border; border-radius: 10px; padding: 6px; }
-QMenu::item { padding: 8px 22px; border-radius: 8px; }
+QMenu { background: $surface; border: 1px solid $border; border-radius: 8px; padding: 4px; }
+QMenu::item { padding: 7px 20px; border-radius: 4px; }
 QMenu::item:selected { background: $accent_soft; }
-QMenu::separator { height: 1px; background: $border; margin: 6px 8px; }
-QProgressBar { background: $surface_alt; border: 1px solid $border; border-radius: 8px; text-align: center; }
-QProgressBar::chunk { background: $accent; border-radius: 7px; }
+QMenu::separator { height: 1px; background: $border; margin: 4px 8px; }
+QProgressBar { background: $surface_alt; border: none; border-radius: 3px; text-align: center; }
+QProgressBar::chunk { background: $accent; border-radius: 3px; }
 """)
 
 
@@ -182,10 +175,7 @@ class ThemeManager(QObject):
 
     def __init__(self) -> None:
         super().__init__()
-        self._mode = "light"
-        self._accent_key = "sakura"
-        self._custom = "#FF8FB8"
-        self._palette = make_palette(False, ACCENTS["sakura"][1], ACCENTS["sakura"][2])
+        self._palette = make_palette(DEFAULT_THEME)
 
     # ---------- состояние ----------
     @property
@@ -193,34 +183,11 @@ class ThemeManager(QObject):
         return self._palette
 
     @property
-    def mode(self) -> str:
-        return self._mode
+    def key(self) -> str:
+        return self._palette.key
 
-    @property
-    def accent_key(self) -> str:
-        return self._accent_key
-
-    def _resolve_dark(self) -> bool:
-        if self._mode == "dark":
-            return True
-        if self._mode == "light":
-            return False
-        try:
-            return QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark
-        except AttributeError:
-            return False
-
-    def accent_pair(self, key: str | None = None, custom: str | None = None) -> tuple[str, str]:
-        key = key or self._accent_key
-        if key == "custom":
-            c = (custom or self._custom).upper()
-            return c, hue_partner(c)
-        return ACCENTS[key][1], ACCENTS[key][2]
-
-    def configure(self, mode: str, accent_key: str, custom: str) -> None:
-        self._mode, self._accent_key, self._custom = mode, accent_key, custom
-        a1, a2 = self.accent_pair()
-        self._palette = make_palette(self._resolve_dark(), a1, a2)
+    def configure(self, key: str) -> None:
+        self._palette = make_palette(key)
 
     # ---------- применение ----------
     def _arrow_png(self, color: str) -> str:
@@ -252,17 +219,16 @@ class ThemeManager(QObject):
         qpal.setColor(QPalette.ColorRole.Text, QColor(p.text))
         qpal.setColor(QPalette.ColorRole.Button, QColor(p.surface_alt))
         qpal.setColor(QPalette.ColorRole.ButtonText, QColor(p.text))
-        qpal.setColor(QPalette.ColorRole.ToolTipBase, QColor(p.surface))
+        qpal.setColor(QPalette.ColorRole.ToolTipBase, QColor(p.surface_alt))
         qpal.setColor(QPalette.ColorRole.ToolTipText, QColor(p.text))
         qpal.setColor(QPalette.ColorRole.Highlight, QColor(p.accent))
         qpal.setColor(QPalette.ColorRole.HighlightedText, QColor(p.on_accent))
         qpal.setColor(QPalette.ColorRole.PlaceholderText, QColor(p.text_faint))
         app.setPalette(qpal)
 
-        sidebar = rgba(p.surface, 0.72 if not p.dark else 0.60)
         font = '"Segoe UI Variable Text","Segoe UI","Inter","Noto Sans","Ubuntu",sans-serif'
         app.setStyleSheet(QSS.safe_substitute(
-            font=font, sidebar=sidebar, arrow=self._arrow_png(p.text_dim), **p.__dict__))
+            font=font, arrow=self._arrow_png(p.text_dim), **p.__dict__))
         self.changed.emit()
         for w in app.topLevelWidgets():
             self.style_window(w)

@@ -11,7 +11,7 @@ from PyQt6.QtWidgets import QDialog, QHBoxLayout, QLineEdit, QMessageBox, QPushB
 
 from ..i18n import tr
 from ..theme import theme
-from .widgets import GradientButton, make_label
+from .widgets import PrimaryButton, make_label
 
 
 def _cookie_to_dict(c: QNetworkCookie) -> dict:
@@ -74,7 +74,7 @@ class LoginDialog(QDialog):
         self.count = make_label(tr("login.cookies", n=0), "Pill")
         cancel = QPushButton(tr("login.cancel"))
         cancel.setMinimumHeight(46)
-        self.save_btn = GradientButton("✅  " + tr("login.save"))
+        self.save_btn = PrimaryButton(tr("login.save"))
         self.save_btn.setMinimumWidth(240)
         foot.addWidget(self.hint, 1)
         foot.addWidget(self.count)

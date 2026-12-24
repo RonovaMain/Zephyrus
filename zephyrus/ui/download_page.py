@@ -1,4 +1,4 @@
-"""Вкладка «📥 Загрузка»."""
+"""Вкладка «Загрузка»."""
 from __future__ import annotations
 
 from PyQt6.QtCore import Qt, QTimer, QUrl
@@ -13,7 +13,7 @@ from ..i18n import tr
 from ..sessions import site_label
 from ..utils import format_duration, format_eta, human_size, human_speed, looks_like_url, open_folder, reveal_in_folder
 from ..ytdlp_args import audio_qualities, video_qualities
-from .widgets import (Card, GradientButton, GradientProgressBar, RoundedImage, Segmented, ToggleSwitch,
+from .widgets import (Card, PrimaryButton, FlatProgressBar, RoundedImage, Segmented, ToggleSwitch,
                       make_combo, make_label, page_header, set_combo_data)
 
 
@@ -55,7 +55,7 @@ class DownloadPage(QWidget):
         self.url.setPlaceholderText(tr("dl.url_ph"))
         self.url.setClearButtonEnabled(True)
         self.url.setMinimumHeight(48)
-        self.paste_btn = QPushButton("📋  " + tr("dl.paste"))
+        self.paste_btn = QPushButton(tr("dl.paste"))
         self.paste_btn.setMinimumHeight(48)
         self.paste_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         row.addWidget(self.url, 1)
@@ -70,7 +70,7 @@ class DownloadPage(QWidget):
         pl.addWidget(self.thumb)
         pv = QVBoxLayout()
         pv.setSpacing(4)
-        self.pv_title = make_label("", "CardTitle", wrap=True)
+        self.pv_title = make_label("", "ItemTitle", wrap=True)
         self.pv_meta = make_label("", "Dim")
         pv.addStretch(1)
         pv.addWidget(self.pv_title)
@@ -80,10 +80,10 @@ class DownloadPage(QWidget):
         self.preview.hide()
         cl.addWidget(self.preview)
 
-        self.segment = Segmented(["🎬  " + tr("dl.seg_video", fmt="MP4"), "🎵  " + tr("dl.seg_audio", fmt="MP3")])
+        self.segment = Segmented([tr("dl.seg_video", fmt="MP4"), tr("dl.seg_audio", fmt="MP3")])
         cl.addWidget(self.segment)
 
-        self.qmode = Segmented(["⚡  " + tr("dl.mode_best"), "🎚  " + tr("dl.mode_manual")])
+        self.qmode = Segmented([tr("dl.mode_best"), tr("dl.mode_manual")])
         self.qmode.setEnabled(False)
         cl.addWidget(self.qmode)
         self.qmode_hint = make_label(tr("dl.manual_hint"), "Dim", wrap=True)
@@ -133,8 +133,8 @@ class DownloadPage(QWidget):
 
         actions = QHBoxLayout()
         actions.setSpacing(10)
-        self.start_btn = GradientButton("⬇   " + tr("dl.start"))
-        self.cancel_btn = QPushButton("✕  " + tr("dl.cancel"))
+        self.start_btn = PrimaryButton(tr("dl.start"))
+        self.cancel_btn = QPushButton(tr("dl.cancel"))
         self.cancel_btn.setObjectName("Danger")
         self.cancel_btn.setMinimumHeight(48)
         self.cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -150,12 +150,12 @@ class DownloadPage(QWidget):
         pg.setContentsMargins(24, 20, 24, 20)
         pg.setSpacing(12)
         top = QHBoxLayout()
-        self.status = make_label(tr("dl.ready"), "CardTitle")
+        self.status = make_label(tr("dl.ready"), "ItemTitle")
         self.item_lbl = make_label("", "Dim")
         top.addWidget(self.status, 1)
         top.addWidget(self.item_lbl)
         pg.addLayout(top)
-        self.bar = GradientProgressBar()
+        self.bar = FlatProgressBar()
         pg.addWidget(self.bar)
 
         stats = QHBoxLayout()
@@ -174,7 +174,7 @@ class DownloadPage(QWidget):
         self.log_btn = QPushButton(tr("dl.log") + "  ▾")
         self.log_btn.setObjectName("Small")
         self.log_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.open_btn = QPushButton("📂  " + tr("dl.show_file"))
+        self.open_btn = QPushButton(tr("dl.show_file"))
         self.open_btn.setObjectName("Small")
         self.open_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.open_btn.hide()
@@ -237,8 +237,8 @@ class DownloadPage(QWidget):
     # ------------------------------------------------------------ настройки формата
     def _refresh_labels(self) -> None:
         s = self.ctx.settings
-        self.segment.setItems(["🎬  " + tr("dl.seg_video", fmt=s.get("video_container").upper()),
-                               "🎵  " + tr("dl.seg_audio", fmt=s.get("audio_format").upper())])
+        self.segment.setItems([tr("dl.seg_video", fmt=s.get("video_container").upper()),
+                               tr("dl.seg_audio", fmt=s.get("audio_format").upper())])
 
     def _fill_quality(self) -> None:
         s = self.ctx.settings
@@ -480,4 +480,4 @@ class DownloadPage(QWidget):
         self.queue_title.setText(tr("dl.queue", n=len(queue)))
         self.queue_list.clear()
         for job in queue:
-            self.queue_list.addItem(("🎵  " if job.mode == "audio" else "🎬  ") + job.url)
+            self.queue_list.addItem(job.url)

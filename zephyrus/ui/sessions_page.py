@@ -1,4 +1,4 @@
-"""Вкладка «🔑 Сессии»: плитки сайтов, вход через встроенный Chromium, управление профилями."""
+"""Вкладка «Сессии»: плитки сайтов, вход через встроенный Chromium, управление профилями."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -12,7 +12,7 @@ from ..context import AppContext
 from ..favicons import get_favicons
 from ..i18n import tr
 from ..sessions import SITE_BY_KEY, SITES, SessionManager, Site, site_icon_domain, site_label
-from ..theme import qcolor, theme
+from ..theme import theme
 from ..utils import host_of
 from .login_dialog import LoginDialog
 from .widgets import Card, make_label, page_header
@@ -26,7 +26,7 @@ def paint_site_icon(p: QPainter, rect: QRectF, domain: str, letter: str, color: 
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
     path = QPainterPath()
-    path.addRoundedRect(rect, rect.width() * 0.3, rect.width() * 0.3)
+    path.addRoundedRect(rect, rect.width() * 0.2, rect.width() * 0.2)
     p.fillPath(path, QColor("#FFFFFF"))
     p.setPen(QPen(QColor(0, 0, 0, 22), 1))
     p.drawPath(path)
@@ -76,9 +76,9 @@ class SiteTile(QAbstractButton):
         hover = self.underMouse()
         r = QRectF(self.rect()).adjusted(2, 2, -2, -2)
         path = QPainterPath()
-        path.addRoundedRect(r, 20, 20)
-        p.fillPath(path, QColor(pal.accent_soft if hover else pal.surface))
-        p.setPen(QPen(QColor(pal.accent if hover else pal.border), 1.6 if hover else 1.2))
+        path.addRoundedRect(r, 12, 12)
+        p.fillPath(path, QColor(pal.surface_alt if hover else pal.surface))
+        p.setPen(QPen(QColor(pal.border_strong if hover else pal.border), 1))
         p.drawPath(path)
         paint_site_icon(p, QRectF(r.center().x() - 24, r.top() + 16, 48, 48), self._domain, self._letter, self._color)
         f = QFont(self.font())
@@ -133,7 +133,7 @@ class SessionsPage(QWidget):
             tile = SiteTile(site.name, site.icon_domain, site.letter, site.color)
             tile.clicked.connect(lambda _=False, s=site: self._login(s.key, s.name, s.login_url))
             self._tiles.append((tile, site.key))
-        custom = SiteTile(tr("ses.other"), "", "＋", theme.palette.accent)
+        custom = SiteTile(tr("ses.other"), "", "＋", "#4B5563")
         custom.set_status(tr("ses.any_address"), False)
         custom.clicked.connect(self._login_custom)
         self._tiles.append((custom, "__custom__"))
@@ -145,7 +145,7 @@ class SessionsPage(QWidget):
         cl.setSpacing(12)
         head = QHBoxLayout()
         head.addWidget(make_label(tr("ses.my_profiles"), "CardTitle"), 1)
-        imp = QPushButton("📄  " + tr("ses.import"))
+        imp = QPushButton(tr("ses.import"))
         imp.setObjectName("Small")
         imp.setCursor(Qt.CursorShape.PointingHandCursor)
         imp.clicked.connect(self._import)
@@ -218,11 +218,11 @@ class SessionsPage(QWidget):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.clicked.connect(lambda _=False, pid=p["id"]: self.sm.set_active(pid))
             lay.addWidget(b)
-        ren = QPushButton("✏")
+        ren = QPushButton(tr("ses.rename"))
         ren.setObjectName("Small")
         ren.setToolTip(tr("ses.rename_tip"))
         ren.clicked.connect(lambda _=False, pid=p["id"], n=p["name"]: self._rename(pid, n))
-        dele = QPushButton("🗑")
+        dele = QPushButton(tr("ses.delete"))
         dele.setObjectName("Danger")
         dele.setProperty("small", True)
         dele.setToolTip(tr("ses.delete_tip"))

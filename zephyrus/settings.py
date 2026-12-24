@@ -22,9 +22,7 @@ class Settings(QObject):
         self._db = db
         self.DEFAULTS: dict[str, Any] = {
             "download_dir": _default_download_dir(),
-            "theme_mode": "light",          # light | dark | system
-            "accent": "sakura",
-            "accent_custom": "#FF8FB8",
+            "theme": "default",             # ключ палитры: default | cream | sky | mint | violet | amber | graphite | snow
             "format_mode": "video",         # video | audio
             "video_quality": "best",
             "audio_quality": "192",

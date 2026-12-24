@@ -1,4 +1,4 @@
-"""Главное окно: боковое меню + 4 вкладки."""
+"""Главное окно: боковое меню + 4 вкладки (порядок как в мобильной версии: загрузка, история, сессии, настройки)."""
 from __future__ import annotations
 
 from PyQt6.QtCore import Qt
@@ -15,7 +15,7 @@ from .download_page import DownloadPage
 from .history_page import HistoryPage
 from .settings_page import SettingsPage
 from .sessions_page import SessionsPage
-from .widgets import BackgroundWidget, GradientLabel, NavButton, make_label
+from .widgets import NavButton, make_label
 
 
 def scrollable(widget: QWidget) -> QScrollArea:
@@ -38,7 +38,7 @@ class MainWindow(QMainWindow):
         self.resize(1200, 800)
         self.setMinimumSize(1000, 700)
 
-        bg = BackgroundWidget()
+        bg = QWidget()
         self.setCentralWidget(bg)
         root = QHBoxLayout(bg)
         root.setContentsMargins(0, 0, 0, 0)
@@ -51,8 +51,8 @@ class MainWindow(QMainWindow):
         self.history_page = HistoryPage(ctx)
         self.settings_page = SettingsPage(ctx)
         self.stack.addWidget(scrollable(self.download_page))
-        self.stack.addWidget(scrollable(self.sessions_page))
         self.stack.addWidget(self.history_page)
+        self.stack.addWidget(scrollable(self.sessions_page))
         self.stack.addWidget(scrollable(self.settings_page))
         root.addWidget(self.stack, 1)
 
@@ -67,33 +67,31 @@ class MainWindow(QMainWindow):
     def _build_sidebar(self) -> QFrame:
         bar = QFrame()
         bar.setObjectName("Sidebar")
-        bar.setFixedWidth(250)
+        bar.setFixedWidth(232)
         lay = QVBoxLayout(bar)
-        lay.setContentsMargins(16, 24, 16, 18)
-        lay.setSpacing(4)
+        lay.setContentsMargins(14, 22, 14, 16)
+        lay.setSpacing(2)
 
+        # знак берёт акцент текущей палитры, как в мобильной версии
+        self.logo = QLabel()
+        self.logo.setFixedSize(36, 36)
         brand = QHBoxLayout()
         brand.setContentsMargins(6, 0, 0, 0)
         brand.setSpacing(12)
-        logo = QLabel()
-        dpr = self.devicePixelRatioF()
-        logo.setPixmap(logo_pixmap(46, dpr))
-        logo.setFixedSize(46, 46)
-        title = QVBoxLayout()
-        title.setSpacing(0)
-        title.addWidget(GradientLabel(APP_NAME, 24))
-        title.addWidget(make_label("media downloader", "Dim"))
-        brand.addWidget(logo)
-        brand.addLayout(title)
+        brand.addWidget(self.logo)
+        brand.addWidget(make_label(APP_NAME, "Brand"))
         brand.addStretch(1)
         lay.addLayout(brand)
-        lay.addSpacing(26)
+        lay.addSpacing(24)
+        self._refresh_logo()
+        theme.changed.connect(self._refresh_logo)
 
         self.group = QButtonGroup(self)
         self.group.setExclusive(True)
         self.nav: list[NavButton] = []
-        for i, (emoji, text) in enumerate((("📥", tr("nav.download")), ("🔑", tr("nav.sessions")), ("📜", tr("nav.history")), ("⚙️", tr("nav.settings")))):
-            b = NavButton(emoji, text)
+        for i, (icon, text) in enumerate((("download", tr("nav.download")), ("history", tr("nav.history")),
+                                          ("key", tr("nav.sessions")), ("settings", tr("nav.settings")))):
+            b = NavButton(icon, text)
             self.group.addButton(b, i)
             b.clicked.connect(lambda _=False, idx=i: self.stack.setCurrentIndex(idx))
             lay.addWidget(b)
@@ -105,6 +103,10 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.engine_lbl)
         lay.addWidget(make_label(f"v{APP_VERSION}  ·  {APP_AUTHOR}", "Dim"))
         return bar
+
+    def _refresh_logo(self) -> None:
+        pal = theme.palette
+        self.logo.setPixmap(logo_pixmap(36, self.devicePixelRatioF(), pal.accent, pal.on_accent))
 
     def _refresh_engine_label(self) -> None:
         self.ctx.engine.versions(lambda yt, _ff: self.engine_lbl.setText(f"yt-dlp {yt}"))

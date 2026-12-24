@@ -132,7 +132,7 @@ def main() -> int:
         db.close()
         return 1
 
-    theme.configure(settings.get("theme_mode"), settings.get("accent"), settings.get("accent_custom"))
+    theme.configure(settings.get("theme"))
     theme.apply(app)
 
     engine = EngineManager()

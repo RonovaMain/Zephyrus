@@ -1,13 +1,19 @@
-"""Кастомные виджеты: градиентные кнопки, сегмент-переключатель, тумблер, прогресс-бар и т.д."""
+"""Кастомные виджеты в строгом плоском стиле: однотонные кнопки, сегмент-переключатель, тумблер, прогресс-бар.
+
+Никаких градиентов, теней и эмодзи: только заливка одним цветом палитры и линейные значки.
+"""
 from __future__ import annotations
 
-from PyQt6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, QSize, Qt, QTimer, pyqtProperty, pyqtSignal
-from PyQt6.QtGui import (QBrush, QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
-                         QRadialGradient)
-from PyQt6.QtWidgets import (QAbstractButton, QComboBox, QFrame, QGraphicsDropShadowEffect, QLabel, QListView,
-                             QSizePolicy, QWidget)
+import math
 
-from ..theme import mix, on_color, qcolor, theme
+from PyQt6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, QSize, Qt, QTimer, pyqtProperty, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap
+from PyQt6.QtWidgets import QAbstractButton, QComboBox, QFrame, QLabel, QListView, QSizePolicy, QVBoxLayout, QWidget
+
+from ..theme import mix, theme
+
+RADIUS = 8        # кнопки, поля, сегменты
+CARD_RADIUS = 12  # карточки
 
 
 def make_label(text: str = "", obj: str = "", wrap: bool = False) -> QLabel:
@@ -33,98 +39,103 @@ def set_combo_data(cb: QComboBox, data: str) -> None:
         cb.setCurrentIndex(i)
 
 
-# ------------------------------------------------------------------ фон
-class BackgroundWidget(QWidget):
-    """Мягкий фон: тонкий перелив и два «свечения» фирменных цветов."""
+def divider() -> QFrame:
+    line = QFrame()
+    line.setObjectName("Divider")
+    line.setFixedHeight(1)
+    return line
 
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
 
-    def paintEvent(self, _e) -> None:  # noqa: N802
-        p = QPainter(self)
-        pal = theme.palette
-        w, h = self.width(), self.height()
-        g = QLinearGradient(0, 0, w, h)
-        g.setColorAt(0, QColor(pal.bg))
-        g.setColorAt(1, QColor(pal.bg2))
-        p.fillRect(self.rect(), g)
-        r = max(w, h) * 0.6
-        for cx, cy, color, alpha in ((w * 0.98, -h * 0.05, pal.accent, 46 if not pal.dark else 34),
-                                     (w * 0.05, h * 1.05, pal.accent2, 44 if not pal.dark else 30)):
-            rg = QRadialGradient(QPointF(cx, cy), r)
-            rg.setColorAt(0, qcolor(color, alpha))
-            rg.setColorAt(1, qcolor(color, 0))
-            p.fillRect(self.rect(), rg)
+# ------------------------------------------------------------------ линейные значки
+def draw_icon(p: QPainter, name: str, rect: QRectF, color: QColor, width: float = 1.9) -> None:
+    """Значок на сетке 24×24: download, history, key, settings, film."""
+    p.save()
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.translate(rect.topLeft())
+    k = min(rect.width(), rect.height()) / 24.0
+    p.scale(k, k)
+    pen = QPen(color, width)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    p.setPen(pen)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    if name == "download":
+        p.drawLine(QPointF(12, 4), QPointF(12, 15))
+        p.drawPolyline([QPointF(7, 10.5), QPointF(12, 15.5), QPointF(17, 10.5)])
+        p.drawPolyline([QPointF(5, 18), QPointF(5, 20), QPointF(19, 20), QPointF(19, 18)])
+    elif name == "history":
+        p.drawEllipse(QPointF(12, 12), 8.5, 8.5)
+        p.drawPolyline([QPointF(12, 7), QPointF(12, 12), QPointF(15.5, 14)])
+    elif name == "key":
+        p.drawEllipse(QPointF(8, 15.5), 4.2, 4.2)
+        p.drawLine(QPointF(11, 12.5), QPointF(19.5, 4))
+        p.drawLine(QPointF(16.5, 7), QPointF(19, 9.5))
+        p.drawLine(QPointF(14, 9.5), QPointF(16, 11.5))
+    elif name == "settings":
+        p.drawEllipse(QPointF(12, 12), 3.2, 3.2)
+        p.drawEllipse(QPointF(12, 12), 7.2, 7.2)
+        for i in range(8):
+            a = math.radians(i * 45)
+            p.drawLine(QPointF(12 + 7.2 * math.cos(a), 12 + 7.2 * math.sin(a)),
+                       QPointF(12 + 9.6 * math.cos(a), 12 + 9.6 * math.sin(a)))
+    elif name == "film":
+        p.drawRoundedRect(QRectF(3.5, 5.5, 17, 13), 2.5, 2.5)
+        tri = QPainterPath()
+        tri.moveTo(10.5, 9.2)
+        tri.lineTo(14.8, 12)
+        tri.lineTo(10.5, 14.8)
+        tri.closeSubpath()
+        p.drawPath(tri)
+    p.restore()
 
 
 class Card(QFrame):
-    def __init__(self, parent: QWidget | None = None, shadow: bool = True) -> None:
+    """Плоская карточка: заливка поверхности и тонкая рамка. Скругление 12 px задаёт QSS."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("Card")
-        self._eff: QGraphicsDropShadowEffect | None = None
-        if shadow:
-            self._eff = QGraphicsDropShadowEffect(self)
-            self._eff.setBlurRadius(34)
-            self._eff.setOffset(0, 8)
-            self.setGraphicsEffect(self._eff)
-            theme.changed.connect(self._restyle)
-            self._restyle()
-
-    def _restyle(self) -> None:
-        pal = theme.palette
-        self._eff.setColor(QColor(0, 0, 0, 120) if pal.dark else qcolor(pal.accent, 48))
 
 
 # ------------------------------------------------------------------ кнопки
-class GradientButton(QAbstractButton):
-    """Основная кнопка: перелив акцентных цветов, глянец, скругление «таблеткой»."""
+class PrimaryButton(QAbstractButton):
+    """Главная кнопка: плоская заливка акцентным цветом, скругление 8 px."""
 
-    def __init__(self, text: str = "", parent: QWidget | None = None, radius: int = 16) -> None:
+    def __init__(self, text: str = "", parent: QWidget | None = None, radius: int = RADIUS) -> None:
         super().__init__(parent)
         self.setText(text)
         self._radius = radius
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setMinimumHeight(48)
+        self.setMinimumHeight(46)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        fm = self.fontMetrics()
-        return QSize(fm.horizontalAdvance(self.text()) + 56, 48)
+        return QSize(self.fontMetrics().horizontalAdvance(self.text()) + 48, 46)
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         pal = theme.palette
-        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        radius = min(float(self._radius), r.height() / 2)
-        path = QPainterPath()
-        path.addRoundedRect(r, radius, radius)
-        enabled = self.isEnabled()
-        if enabled:
-            c1, c2 = QColor(pal.accent), QColor(pal.accent2)
+        r = QRectF(self.rect())
+        if self.isEnabled():
+            fill = pal.accent
             if self.isDown():
-                c1, c2 = c1.darker(110), c2.darker(110)
+                fill = mix(fill, "#000000", 0.14)
             elif self.underMouse():
-                c1, c2 = c1.lighter(108), c2.lighter(108)
-            g = QLinearGradient(r.topLeft(), r.topRight())
-            g.setColorAt(0, c1)
-            g.setColorAt(1, c2)
-            p.fillPath(path, g)
-            gloss = QLinearGradient(r.topLeft(), r.bottomLeft())
-            gloss.setColorAt(0, QColor(255, 255, 255, 80))
-            gloss.setColorAt(0.55, QColor(255, 255, 255, 0))
-            p.fillPath(path, gloss)
-            text_color = QColor(on_color(mix(pal.accent, pal.accent2, 0.5)))
+                fill = mix(fill, "#FFFFFF" if pal.dark else "#000000", 0.10)
+            text = QColor(pal.on_accent)
         else:
-            p.fillPath(path, QColor(pal.border))
-            text_color = QColor(pal.text_faint)
+            fill = mix(pal.bg, pal.text, 0.12)
+            text = QColor(pal.text_faint)
+        path = QPainterPath()
+        path.addRoundedRect(r, self._radius, self._radius)
+        p.fillPath(path, QColor(fill))
         f = QFont(self.font())
-        f.setPixelSize(15)
+        f.setPixelSize(14)
         f.setBold(True)
         p.setFont(f)
-        p.setPen(text_color)
-        p.drawText(r.translated(0, 1 if self.isDown() else 0), Qt.AlignmentFlag.AlignCenter, self.text())
+        p.setPen(text)
+        p.drawText(r, Qt.AlignmentFlag.AlignCenter, self.text())
 
     def enterEvent(self, e) -> None:  # noqa: N802
         self.update()
@@ -136,17 +147,19 @@ class GradientButton(QAbstractButton):
 
 
 class ToggleSwitch(QAbstractButton):
+    """Тумблер в стиле Material 3: включён — акцентная дорожка, выключен — контурная."""
+
     def __init__(self, checked: bool = False, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setCheckable(True)
         self.setChecked(checked)
         self._pos = 1.0 if checked else 0.0
         self._anim = QPropertyAnimation(self, b"knob", self)
-        self._anim.setDuration(180)
+        self._anim.setDuration(120)
         self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         self.toggled.connect(self._on_toggled)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedSize(48, 28)
+        self.setFixedSize(46, 26)
 
     def _get_knob(self) -> float:
         return self._pos
@@ -173,49 +186,34 @@ class ToggleSwitch(QAbstractButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         pal = theme.palette
-        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        path = QPainterPath()
-        path.addRoundedRect(r, r.height() / 2, r.height() / 2)
-        off = QColor(pal.border_strong)
-        g = QLinearGradient(r.topLeft(), r.topRight())
-        g.setColorAt(0, QColor(mix(pal.border_strong, pal.accent, self._pos)))
-        g.setColorAt(1, QColor(mix(pal.border_strong, pal.accent2, self._pos)))
-        p.fillPath(path, g if self._pos > 0 else off)
-        d = r.height() - 6
-        x = r.left() + 3 + (r.width() - d - 6) * self._pos
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(0, 0, 0, 35))
-        p.drawEllipse(QRectF(x, r.top() + 4, d, d))
-        p.setBrush(QColor("#FFFFFF"))
-        p.drawEllipse(QRectF(x, r.top() + 3, d, d))
         if not self.isEnabled():
-            p.fillPath(path, QColor(255, 255, 255, 120) if not pal.dark else QColor(0, 0, 0, 100))
+            p.setOpacity(0.45)
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        t = self._pos
+        track = QPainterPath()
+        track.addRoundedRect(r, r.height() / 2, r.height() / 2)
+        p.fillPath(track, QColor(mix(pal.surface_alt, pal.accent, t)))
+        p.setPen(QPen(QColor(mix(pal.border_strong, pal.accent, t)), 1.5))
+        p.drawPath(track)
+        d = 12 + 6 * t
+        cy = r.center().y()
+        cx = (r.left() + 6 + d / 2) * (1 - t) + (r.right() - 6 - d / 2) * t
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(mix(pal.border_strong, pal.on_accent, t)))
+        p.drawEllipse(QPointF(cx, cy), d / 2, d / 2)
 
 
 class Segmented(QWidget):
-    """Сегментный переключатель с плавной «таблеткой»."""
+    """Сегментный переключатель: плоская дорожка, выбранный сегмент подкрашен акцентом."""
     currentChanged = pyqtSignal(int)
 
     def __init__(self, items: list[str], parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._items = list(items)
         self._index = 0
-        self._hl = 0.0
-        self._anim = QPropertyAnimation(self, b"highlight", self)
-        self._anim.setDuration(240)
-        self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setMinimumHeight(48)
+        self.setMinimumHeight(44)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-
-    def _get_hl(self) -> float:
-        return self._hl
-
-    def _set_hl(self, v: float) -> None:
-        self._hl = v
-        self.update()
-
-    highlight = pyqtProperty(float, _get_hl, _set_hl)
 
     def setItems(self, items: list[str]) -> None:  # noqa: N802
         self._items = list(items)
@@ -226,13 +224,6 @@ class Segmented(QWidget):
 
     def setCurrentIndex(self, i: int, animate: bool = True) -> None:  # noqa: N802
         i = max(0, min(i, len(self._items) - 1))
-        if animate and i != self._index:
-            self._anim.stop()
-            self._anim.setStartValue(self._hl)
-            self._anim.setEndValue(float(i))
-            self._anim.start()
-        else:
-            self._hl = float(i)
         changed = i != self._index
         self._index = i
         self.update()
@@ -240,7 +231,7 @@ class Segmented(QWidget):
             self.currentChanged.emit(i)
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(max(1, len(self._items)) * 170, 48)
+        return QSize(max(1, len(self._items)) * 170, 44)
 
     def mousePressEvent(self, e) -> None:  # noqa: N802
         n = max(1, len(self._items))
@@ -256,45 +247,38 @@ class Segmented(QWidget):
         n = max(1, len(self._items))
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         track = QPainterPath()
-        track.addRoundedRect(r, r.height() / 2, r.height() / 2)
+        track.addRoundedRect(r, RADIUS, RADIUS)
         p.fillPath(track, QColor(pal.surface_alt))
-        p.setPen(QPen(QColor(pal.border), 1.2))
+        p.setPen(QPen(QColor(pal.border_strong), 1))
         p.drawPath(track)
-        pad = 4.0
+        pad = 3.0
         seg = (r.width() - 2 * pad) / n
-        hl = QRectF(r.left() + pad + self._hl * seg, r.top() + pad, seg, r.height() - 2 * pad)
-        g = QLinearGradient(hl.topLeft(), hl.topRight())
-        g.setColorAt(0, QColor(pal.accent))
-        g.setColorAt(1, QColor(pal.accent2))
+        hl = QRectF(r.left() + pad + self._index * seg, r.top() + pad, seg, r.height() - 2 * pad)
         hp = QPainterPath()
-        hp.addRoundedRect(hl, hl.height() / 2, hl.height() / 2)
-        p.fillPath(hp, g)
-        gloss = QLinearGradient(hl.topLeft(), hl.bottomLeft())
-        gloss.setColorAt(0, QColor(255, 255, 255, 80))
-        gloss.setColorAt(0.6, QColor(255, 255, 255, 0))
-        p.fillPath(hp, gloss)
+        hp.addRoundedRect(hl, RADIUS - 2, RADIUS - 2)
+        p.fillPath(hp, QColor(pal.accent_soft))
         f = QFont(self.font())
-        f.setPixelSize(14)
+        f.setPixelSize(13)
         f.setBold(True)
         p.setFont(f)
-        active_text = on_color(mix(pal.accent, pal.accent2, 0.5))
         for i, text in enumerate(self._items):
-            weight = max(0.0, 1.0 - abs(self._hl - i))
-            p.setPen(QColor(mix(pal.text_dim, active_text, weight)))
+            p.setPen(QColor(pal.accent_text if i == self._index else pal.text_dim))
             p.drawText(QRectF(r.left() + pad + i * seg, r.top() + pad, seg, r.height() - 2 * pad),
                        Qt.AlignmentFlag.AlignCenter, text)
 
 
-class GradientProgressBar(QWidget):
+class FlatProgressBar(QWidget):
+    """Плоский индикатор: тонкая дорожка и заливка акцентом, 6 px."""
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._shown = 0.0
         self._target = 0.0
         self._indeterminate = False
         self._phase = 0.0
-        self.setFixedHeight(16)
+        self.setFixedHeight(6)
         self._anim = QPropertyAnimation(self, b"shown", self)
-        self._anim.setDuration(260)
+        self._anim.setDuration(200)
         self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._timer = QTimer(self)
         self._timer.setInterval(16)
@@ -342,10 +326,8 @@ class GradientProgressBar(QWidget):
         pal = theme.palette
         r = QRectF(self.rect())
         track = QPainterPath()
-        track.addRoundedRect(r, r.height() / 2, r.height() / 2)
-        p.fillPath(track, QColor(pal.surface_alt))
-        p.setPen(QPen(QColor(pal.border), 1))
-        p.drawPath(track)
+        track.addRoundedRect(r, 3, 3)
+        p.fillPath(track, QColor(mix(pal.bg, pal.text, 0.10)))
         p.setClipPath(track)
         if self._indeterminate:
             cw = r.width() * 0.35
@@ -355,31 +337,22 @@ class GradientProgressBar(QWidget):
             width = r.width() * self._shown / 100.0
             if width <= 0:
                 return
-            fill = QRectF(r.left(), r.top(), max(width, r.height()), r.height())
-        g = QLinearGradient(r.topLeft(), r.topRight())
-        g.setColorAt(0, QColor(pal.accent))
-        g.setColorAt(1, QColor(pal.accent2))
-        fp = QPainterPath()
-        fp.addRoundedRect(fill, r.height() / 2, r.height() / 2)
-        p.fillPath(fp, g)
-        gloss = QLinearGradient(fill.topLeft(), fill.bottomLeft())
-        gloss.setColorAt(0, QColor(255, 255, 255, 110))
-        gloss.setColorAt(0.6, QColor(255, 255, 255, 0))
-        p.fillPath(fp, gloss)
+            fill = QRectF(r.left(), r.top(), width, r.height())
+        p.fillRect(fill, QColor(pal.accent))
 
 
 class NavButton(QAbstractButton):
-    """Пункт бокового меню: эмодзи + текст, активный — с градиентной подсветкой."""
+    """Пункт бокового меню: линейный значок и текст; активный — акцентным цветом и полоской слева."""
 
-    def __init__(self, emoji: str, text: str, parent: QWidget | None = None) -> None:
+    def __init__(self, icon: str, text: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._emoji, self._text = emoji, text
+        self._icon, self._text = icon, text
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedHeight(50)
+        self.setFixedHeight(44)
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(200, 50)
+        return QSize(200, 44)
 
     def enterEvent(self, e) -> None:  # noqa: N802
         self.update()
@@ -393,62 +366,32 @@ class NavButton(QAbstractButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         pal = theme.palette
-        r = QRectF(self.rect()).adjusted(2, 3, -2, -3)
+        r = QRectF(self.rect()).adjusted(0, 2, 0, -2)
         path = QPainterPath()
-        path.addRoundedRect(r, 15, 15)
-        if self.isChecked():
-            g = QLinearGradient(r.topLeft(), r.topRight())
-            g.setColorAt(0, qcolor(pal.accent, 70))
-            g.setColorAt(1, qcolor(pal.accent2, 55))
-            p.fillPath(path, g)
+        path.addRoundedRect(r, RADIUS, RADIUS)
+        checked = self.isChecked()
+        if checked:
+            p.fillPath(path, QColor(pal.surface_alt))
             bar = QPainterPath()
-            bar.addRoundedRect(QRectF(r.left() + 1, r.top() + 11, 4, r.height() - 22), 2, 2)
-            bg = QLinearGradient(0, r.top(), 0, r.bottom())
-            bg.setColorAt(0, QColor(pal.accent))
-            bg.setColorAt(1, QColor(pal.accent2))
-            p.fillPath(bar, bg)
+            bar.addRoundedRect(QRectF(r.left(), r.top() + 10, 3, r.height() - 20), 1.5, 1.5)
+            p.fillPath(bar, QColor(pal.accent))
         elif self.underMouse():
-            p.fillPath(path, qcolor(pal.accent, 28))
-        ef = QFont(self.font())
-        ef.setPixelSize(19)
-        p.setFont(ef)
-        p.setPen(QColor(pal.text))
-        p.drawText(QRectF(r.left() + 16, r.top(), 32, r.height()), Qt.AlignmentFlag.AlignCenter, self._emoji)
+            p.fillPath(path, QColor(pal.surface_alt))
+        color = QColor(pal.accent if checked else pal.text_dim)
+        draw_icon(p, self._icon, QRectF(r.left() + 16, r.center().y() - 10, 20, 20), color)
         tf = QFont(self.font())
         tf.setPixelSize(14)
-        tf.setBold(self.isChecked())
+        tf.setBold(checked)
         p.setFont(tf)
-        p.setPen(QColor(pal.text if self.isChecked() else pal.text_dim))
-        p.drawText(QRectF(r.left() + 58, r.top(), r.width() - 62, r.height()),
+        p.setPen(QColor(pal.text if checked else pal.text_dim))
+        p.drawText(QRectF(r.left() + 48, r.top(), r.width() - 52, r.height()),
                    Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self._text)
 
 
-class GradientLabel(QWidget):
-    """Текст с градиентной заливкой (для названия приложения)."""
-
-    def __init__(self, text: str, pixel_size: int = 24, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self._text = text
-        self._font = QFont(self.font())
-        self._font.setPixelSize(pixel_size)
-        self._font.setBold(True)
-        self.setFixedHeight(pixel_size + 10)
-        self.setFixedWidth(int(pixel_size * 0.62 * len(text)) + 12)
-
-    def paintEvent(self, _e) -> None:  # noqa: N802
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        pal = theme.palette
-        g = QLinearGradient(0, 0, self.width(), 0)
-        g.setColorAt(0, QColor(mix(pal.accent, "#000000", 0.0 if pal.dark else 0.12)))
-        g.setColorAt(1, QColor(mix(pal.accent2, "#000000", 0.0 if pal.dark else 0.18)))
-        p.setFont(self._font)
-        p.setPen(QPen(QBrush(g), 1))
-        p.drawText(self.rect(), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self._text)
-
-
 class RoundedImage(QWidget):
-    def __init__(self, w: int = 176, h: int = 99, radius: int = 14, parent: QWidget | None = None) -> None:
+    """Обложка со скруглением 8 px. Пока картинки нет — плоская заглушка с линейным значком."""
+
+    def __init__(self, w: int = 176, h: int = 99, radius: int = RADIUS, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._pm: QPixmap | None = None
         self._radius = radius
@@ -468,14 +411,8 @@ class RoundedImage(QWidget):
         path.addRoundedRect(r, self._radius, self._radius)
         p.setClipPath(path)
         if self._pm is None or self._pm.isNull():
-            g = QLinearGradient(r.topLeft(), r.bottomRight())
-            g.setColorAt(0, qcolor(pal.accent, 120))
-            g.setColorAt(1, qcolor(pal.accent2, 120))
-            p.fillRect(r, g)
-            f = QFont(self.font())
-            f.setPixelSize(30)
-            p.setFont(f)
-            p.drawText(r, Qt.AlignmentFlag.AlignCenter, "🎬")
+            p.fillRect(r, QColor(pal.surface_alt))
+            draw_icon(p, "film", QRectF(r.center().x() - 16, r.center().y() - 16, 32, 32), QColor(pal.text_faint), 1.6)
             return
         scaled = self._pm.scaled(self.size() * self.devicePixelRatioF(), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
                                  Qt.TransformationMode.SmoothTransformation)
@@ -485,12 +422,13 @@ class RoundedImage(QWidget):
 
 
 def page_header(title: str, subtitle: str) -> QWidget:
-    from PyQt6.QtWidgets import QVBoxLayout
-
+    """Заголовок страницы: название, пояснение и тонкая линия — как верхняя панель в мобильной версии."""
     box = QWidget()
     lay = QVBoxLayout(box)
     lay.setContentsMargins(0, 0, 0, 0)
     lay.setSpacing(2)
     lay.addWidget(make_label(title, "PageTitle"))
     lay.addWidget(make_label(subtitle, "PageSubtitle", wrap=True))
+    lay.addSpacing(12)
+    lay.addWidget(divider())
     return box

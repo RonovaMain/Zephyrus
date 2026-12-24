@@ -15,11 +15,11 @@ import sys
 from pathlib import Path
 
 APP_NAME = "Zephyrus"
-APP_VERSION = "1.3.6"
-APP_AUTHOR = "RonovaDev"
-# Впишите сюда ссылку на ваш репозиторий, например "https://github.com/RonovaDev/Zephyrus".
-# Пока строка пустая, кнопка GitHub в «О программе» неактивна.
+APP_VERSION = "1.4.2"
+APP_AUTHOR = "Ronova"
 APP_GITHUB_URL = "https://github.com/RonovaMain/Zephyrus"
+APP_SUPPORT_URL = "https://boosty.to/ronovamain/donate"
+APP_LICENSE = "GPL-3.0"
 
 IS_WINDOWS = sys.platform.startswith("win")
 IS_FROZEN = bool(getattr(sys, "frozen", False))

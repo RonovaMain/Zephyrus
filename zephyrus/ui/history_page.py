@@ -1,4 +1,4 @@
-"""Вкладка «📜 История»: таблица из SQLite, проверка наличия файлов, «Скачать повторно»."""
+"""Вкладка «История»: таблица из SQLite, проверка наличия файлов, «Скачать повторно»."""
 from __future__ import annotations
 
 import os
@@ -42,11 +42,11 @@ class HistoryPage(QWidget):
         bar = QHBoxLayout()
         bar.setSpacing(10)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("🔍  " + tr("hist.search"))
+        self.search.setPlaceholderText(tr("hist.search"))
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(lambda *_: self.reload())
         self.stats = make_label("", "Dim")
-        self.clear_btn = QPushButton("🗑  " + tr("hist.clear"))
+        self.clear_btn = QPushButton(tr("hist.clear"))
         self.clear_btn.setObjectName("Danger")
         self.clear_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.clear_btn.clicked.connect(self._clear)
@@ -78,7 +78,7 @@ class HistoryPage(QWidget):
         hh.setSectionResizeMode(5, QHeaderView.ResizeMode.Fixed)
         self.table.setColumnWidth(1, 200)
         self.table.setColumnWidth(4, 220)
-        self.table.setColumnWidth(5, 300)
+        self.table.setColumnWidth(5, 190)
         self.table.cellDoubleClicked.connect(self._open_row)
         cl.addWidget(self.table)
         self.empty = make_label(tr("hist.empty"), "Dim")
@@ -129,21 +129,19 @@ class HistoryPage(QWidget):
         self.clear_btn.setEnabled(bool(self.ctx.db.list_history()))
 
     def _actions(self, row, exists: bool) -> QWidget:
+        """У каждой записи одно понятное действие: «Показать», если файл на месте, иначе «Скачать повторно»."""
         box = QWidget()
         lay = QHBoxLayout(box)
         lay.setContentsMargins(4, 0, 4, 0)
-        lay.setSpacing(8)
-        show = QPushButton("📂 " + tr("hist.show"))
-        show.setObjectName("Small")
-        show.setEnabled(exists)
-        show.clicked.connect(lambda _=False, p=row["path"]: reveal_in_folder(p))
-        redo = QPushButton("↻ " + tr("hist.redo"))
-        redo.setObjectName("Small")
-        redo.setEnabled(not exists)
-        redo.clicked.connect(lambda _=False, rid=row["id"]: self._redownload(rid))
-        for b in (show, redo):
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
-            lay.addWidget(b)
+        if exists:
+            btn = QPushButton(tr("hist.show"))
+            btn.clicked.connect(lambda _=False, p=row["path"]: reveal_in_folder(p))
+        else:
+            btn = QPushButton(tr("hist.redo"))
+            btn.clicked.connect(lambda _=False, rid=row["id"]: self._redownload(rid))
+        btn.setObjectName("Small")
+        btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        lay.addWidget(btn)
         return box
 
     def _refresh_presence(self) -> None:
